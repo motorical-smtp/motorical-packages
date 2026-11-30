@@ -149,6 +149,8 @@ const COMMS_TOOLS = [
   'comms_preflight_campaign',
   'comms_send_test',
   'comms_send_template_test',
+  'comms_set_campaign_recipient_values',
+  'comms_get_campaign_recipient_values',
   // M3-5: scheduling and cancelling (send:comms.campaign): the step that actually emails people. Not in the first consent.
   'comms_schedule_campaign',
   'comms_cancel_campaign',
@@ -317,6 +319,8 @@ const TOOL_SCOPES = {
   comms_preflight_campaign: ['write:comms.content'],
   comms_send_test: ['write:comms.content'],
   comms_send_template_test: ['write:comms.content'],
+  comms_set_campaign_recipient_values: ['write:comms.content'],
+  comms_get_campaign_recipient_values: ['read:comms'],
   comms_delete_campaign: ['manage:comms.audience'],
   comms_schedule_campaign: ['send:comms.campaign'],
   comms_cancel_campaign: ['send:comms.campaign'],
