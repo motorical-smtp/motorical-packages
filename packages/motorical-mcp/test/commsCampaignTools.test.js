@@ -54,15 +54,17 @@ const hasForbidden = (v) => {
   return false;
 };
 
-const NAMES = ['comms_create_campaign', 'comms_update_campaign', 'comms_duplicate_campaign', 'comms_preflight_campaign', 'comms_send_test', 'comms_send_template_test'];
+const NAMES = ['comms_create_campaign', 'comms_update_campaign', 'comms_duplicate_campaign', 'comms_preflight_campaign', 'comms_send_test', 'comms_send_template_test', 'comms_set_campaign_recipient_values'];
+const READ_NAME = 'comms_get_campaign_recipient_values';
 const byName = (n) => TOOLS.find((t) => t.name === n);
 const DESC = 'Autumn promotion to the newsletter list, sent once in November.';
 const CAMPAIGN = { id: CAMP, name: 'Autumn promo', template_id: TPL, motor_block_id: BLOCK, status: 'draft', from_address: 'news@hatfree.com', from_name: 'Hat Free', description: DESC };
 
 describe('registration', () => {
-  test('the table, the catalogue and the registry agree on the same 6 tools', () => {
-    assert.deepEqual(COMMS_CAMPAIGN_TOOLS.map((t) => t.tool).sort(), [...NAMES].sort());
-    for (const n of NAMES) { assert.ok(SERVER_TOOLS.communications.includes(n), n); assert.ok(byName(n), n); assert.ok(HOSTED_ONLY_TOOLS.includes(n), n); }
+  test('the table, the catalogue and the registry agree on the same 8 tools (7 writes and the counts-only read)', () => {
+    assert.deepEqual(COMMS_CAMPAIGN_TOOLS.map((t) => t.tool).sort(), [...NAMES, READ_NAME].sort());
+    assert.deepEqual(TOOL_SCOPES[READ_NAME], ['read:comms']);
+    for (const n of [...NAMES, READ_NAME]) { assert.ok(SERVER_TOOLS.communications.includes(n), n); assert.ok(byName(n), n); assert.ok(HOSTED_ONLY_TOOLS.includes(n), n); }
   });
   test('all need write:comms.content; the server offers those three scopes plus send (M3-5)', () => {
     for (const n of NAMES) assert.deepEqual(TOOL_SCOPES[n], ['write:comms.content'], n);
@@ -72,12 +74,12 @@ describe('registration', () => {
     for (const n of NAMES) {
       const t = byName(n);
       assert.equal(t.annotations.readOnlyHint, false, n); assert.equal(t.annotations.destructiveHint, false, n);
-      if (n !== 'comms_preflight_campaign') { assert.match(t.description, /dry run/i, n); assert.ok(t.inputSchema.dryRun, n); }
+      if (n !== 'comms_preflight_campaign' && n !== 'comms_set_campaign_recipient_values') { assert.match(t.description, /dry run/i, n); assert.ok(t.inputSchema.dryRun, n); }
     }
   });
   test('no tool schedules, cancels, deletes or restores: no such name, no such route, POST/PATCH only', () => {
     for (const row of COMMS_CAMPAIGN_TOOLS) {
-      assert.ok(['POST', 'PATCH'].includes(row.http), row.tool);
+      assert.ok(['POST', 'PATCH', 'PUT', 'GET'].includes(row.http), row.tool);
       assert.doesNotMatch(row.tool, /(schedule|cancel|delete|restore|purge)/i);
       assert.doesNotMatch(TOOL_ROUTES[row.tool].path, /(\/schedule|\/cancel|\/restore)/);
     }
@@ -298,5 +300,33 @@ describe('comms_preflight_campaign carries the workspace settings', () => {
     assert.equal(p.settings.summary, settings.summary);
     const notes = p.notes.join(' ');
     assert.match(notes, /Settings in force: Click counts as consent: on/); assert.match(notes, /set by the person/i); assert.match(notes, /workspace settings makes this stale/i);
+  });
+});
+
+describe('comms_set_campaign_recipient_values / comms_get_campaign_recipient_values (a code per person, counts back)', () => {
+  const PATH = `/campaigns/${CAMP}/recipient-values`;
+  const C1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  test('set is one PUT with the codes in the body; the answer carries counts and never a code', async () => {
+    const { client, calls } = make({ [`PUT ${PATH}`]: ok({ stored: 2, errors: [{ index: 1, reason: 'contact_not_found' }] }) });
+    const out = await client.commsSetCampaignRecipientValues({ workspaceId: W1, id: CAMP, values: [{ email: 'a@customer.test', offerCode: 'MOSECRETAAA1' }, { contactId: C1, offerCode: 'MOSECRETBBB2' }] });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].body.values.map((v) => v.offerCode), ['MOSECRETAAA1', 'MOSECRETBBB2']);
+    assert.equal(out.stored, 2); assert.deepEqual(out.errors, [{ index: 1, reason: 'contact_not_found' }]);
+    assert.doesNotMatch(JSON.stringify(out), /MOSECRET/);
+    assert.doesNotMatch(JSON.stringify(out), FULL_EMAIL);
+  });
+  test('an empty list, more than 500 items and a malformed contact id are refused before any network call', async () => {
+    const { client, calls } = make({});
+    await assert.rejects(() => client.commsSetCampaignRecipientValues({ workspaceId: W1, id: CAMP, values: [] }));
+    await assert.rejects(() => client.commsSetCampaignRecipientValues({ workspaceId: W1, id: CAMP, values: Array.from({ length: 501 }, (_, i) => ({ email: `u${i}@customer.test`, offerCode: 'X' })) }));
+    await assert.rejects(() => client.commsSetCampaignRecipientValues({ workspaceId: W1, id: CAMP, values: [{ contactId: 'nope', offerCode: 'X' }] }));
+    assert.equal(calls.length, 0);
+  });
+  test('get is one GET and returns counts and a sample, no codes', async () => {
+    const { client, calls } = make({ [`GET ${PATH}`]: ok({ expected: 10, set: 8, missing: 2, missing_sample: ['a***@customer.test'] }) });
+    const out = await client.commsGetCampaignRecipientValues({ workspaceId: W1, id: CAMP });
+    assert.equal(calls.length, 1); assert.equal(calls[0].method, 'GET');
+    assert.deepEqual([out.expected, out.set, out.missing], [10, 8, 2]);
+    assert.doesNotMatch(JSON.stringify(out), FULL_EMAIL);
   });
 });
