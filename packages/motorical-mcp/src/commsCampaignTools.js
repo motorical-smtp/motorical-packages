@@ -85,6 +85,30 @@ export const COMMS_CAMPAIGN_TOOLS = [
       + 'In the copy the unsubscribe and consent links are placeholders that point to motorical.com and links are not tracked: that is expected, not a fault, and the result says so. The result also carries the workspace `settings` that apply to real sends. Check real links with comms_check_links.',
     input: { id: uuid('The template id.'), motorBlockId: uuid('A campaign Motor Block of this workspace to send the test through (comms_list_marketing_blocks).'), sample: z.object({ name: z.string().max(200).optional(), identity_name: z.string().max(200).optional() }).strict().optional().describe('Sample first name for the merge tags.') },
   },
+  {
+    tool: 'comms_set_campaign_recipient_values', method: 'commsSetCampaignRecipientValues', http: 'PUT', route: '/comm-api/api/campaigns/{id}/recipient-values', noDryRun: true,
+    title: 'Set each recipient\'s personal offer code', annotations: WRITE({ idempotentHint: true }),
+    description: 'Give each person on a campaign DRAFT their own code, for the {{offer_code}} merge tag in the template (visible text only, never in a link; the tag takes no fallback). '
+      + 'One item per person: { email or contactId, offerCode } with offerCode 1-64 characters from letters, digits, dash and underscore; at most 500 items per call; repeating a person replaces their code. '
+      + 'Only a draft accepts codes. The result is counts and the position of any refused item (never the codes): stored, errors[{ index, reason }]. '
+      + 'Scheduling is refused with MISSING_RECIPIENT_VALUES until every eligible recipient has a code, so check with comms_get_campaign_recipient_values first. '
+      + 'The codes themselves must already exist where they are redeemed (for example Stripe promotion codes); this tool only delivers them in the email.',
+    input: {
+      id: uuid('The campaign id (a draft).'),
+      values: z.array(z.object({
+        email: z.string().max(320).optional().describe('The contact\'s email address, in this workspace.'),
+        contactId: z.string().uuid().optional().describe('The contact id, instead of email.'),
+        offerCode: z.string().min(1).max(64).describe('That person\'s code.'),
+      }).strict()).min(1).max(500).describe('One item per person.'),
+    },
+  },
+  {
+    tool: 'comms_get_campaign_recipient_values', method: 'commsGetCampaignRecipientValues', http: 'GET', route: '/comm-api/api/campaigns/{id}/recipient-values', noDryRun: true, read: true,
+    title: 'Check which recipients still lack an offer code', annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: 'For a campaign whose template uses {{offer_code}}: how many recipients would receive it (expected), how many already have a code (set), how many do not (missing) and a sample of up to 20 emails still missing one. '
+      + 'Never returns a code. Scheduling is refused until missing is 0.',
+    input: { id: uuid('The campaign id.') },
+  },
 ];
 
 /** The registry entry for one table row. Preflight takes no dryRun (it is the check); creates also take an idempotencyKey. */

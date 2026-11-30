@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.31.0] — 2026-11-30
+
+### Added
+
+- `comms_set_campaign_recipient_values` and `comms_get_campaign_recipient_values` on the `communications` server (73 tools): give each person on a campaign draft their own `{{offer_code}}` and see who still lacks one. Counts only; a code is never shown back. No new permission. Needs the Comms Block change that adds `PUT/GET /campaigns/:id/recipient-values` deployed first.
+- Requires `@motorical/scope-catalog` 0.20.0.
+
 ## [1.30.0] — 2026-11-28
 
 ### Added

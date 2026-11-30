@@ -146,4 +146,29 @@ export function attachCommsCampaigns(client, { claims, server, call, resolveWork
     });
   });
 
+
+  // ---- comms_set_campaign_recipient_values / comms_get_campaign_recipient_values -------------------------------
+  // Codes go in, only counts come out. Nothing here schedules or sends; the API refuses anything but a draft.
+  client.commsSetCampaignRecipientValues = guarded('comms_set_campaign_recipient_values', async (a) => {
+    checkId(a.id);
+    if (!Array.isArray(a.values) || a.values.length === 0) need('INVALID_VALUES', 'values must be a non-empty list of { email or contactId, offerCode }.');
+    if (a.values.length > 500) need('BATCH_TOO_LARGE', 'At most 500 values per call.');
+    for (const v of a.values) if (v && v.contactId !== undefined) checkId(v.contactId, 'contactId');
+    const ws = await resolveWorkspace(a.workspaceId);
+    const values = a.values.map((v) => defined({ email: v.email, contactId: v.contactId, offerCode: v.offerCode }));
+    const out = await call(`/campaigns/${a.id}/recipient-values`, ws, { method: 'PUT', body: { values } });
+    const d = out.data || {};
+    return scrubDeep({
+      success: true, applied: true, stored: d.stored ?? 0, errors: d.errors || [],
+      note: 'Stored for a draft only; the codes are not shown again. Check comms_get_campaign_recipient_values before scheduling: it is refused until nobody is missing a code.',
+    });
+  });
+
+  client.commsGetCampaignRecipientValues = guarded('comms_get_campaign_recipient_values', async (a) => {
+    checkId(a.id);
+    const ws = await resolveWorkspace(a.workspaceId);
+    const d = ((await call(`/campaigns/${a.id}/recipient-values`, ws)).data) || {};
+    return scrubDeep({ success: true, expected: d.expected ?? 0, set: d.set ?? 0, missing: d.missing ?? 0, missing_sample: d.missing_sample || [] });
+  });
+
 }
